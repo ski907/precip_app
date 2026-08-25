@@ -10,3 +10,11 @@
 !.gitignore
 !README.md
 !requirements.txt
+!Procfile
+!deploy.sh
+!precip_app.service
+!preprocess_shapefiles.py
+!utils/
+!utils/**
+!gages.txt
+#!atlas14_precip_frequency.csv

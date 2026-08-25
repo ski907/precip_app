@@ -1,0 +1,22 @@
+# USGS gage site numbers to show on the map.
+# One site number per line. Name/location/data are pulled live from USGS.
+# Lines starting with # are ignored.
+
+#Teller
+07099238  # Teller Reservoir Spillway near Stone City, CO
+07099230  #Turkey Creek
+07099233 #Teller reservoir
+382629104493000 #outlet East
+382628104493700 #outlet West
+
+#Bragg
+0210307868
+0210307850
+0210433959
+0210433975
+0210307880
+02103000
+
+
+#Hawaii
+16208400

@@ -1,0 +1,13 @@
+[Unit]
+Description=Precipitation Forecast App
+After=network.target
+
+[Service]
+User=www-data
+WorkingDirectory=/opt/precip_app
+ExecStart=/opt/precip_app/venv/bin/gunicorn -w 1 --threads 4 --timeout 60 -b 127.0.0.1:8000 app:app
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
