@@ -17,4 +17,5 @@
 !utils/
 !utils/**
 !gages.txt
-#!atlas14_precip_frequency.csv
+!atlas14_fetch.py
+!HOW_IT_WORKS.md

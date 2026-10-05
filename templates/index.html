@@ -2,22 +2,32 @@
 <html>
 <head>
     <title>Precipitation Forecast</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+    <link rel="stylesheet" type="text/css" href="https://cdn.datatables.net/1.11.3/css/jquery.dataTables.css">
     <style>
         :root {
-            --accent: #007bff;
-            --accent-dark: #0056b3;
-            --border: #dfe3e8;
-            --text: #2a2e34;
-            --text-muted: #5f6b7a;
-            --bg: #f5f7f9;
+            --bg: #0a0e14;
+            --panel: #121924;
+            --panel-alt: #0e141d;
+            --border: #223041;
+            --border-strong: #2d4257;
+            --text: #dbe4ee;
+            --text-muted: #7c8ba0;
+            --text-dim: #4d5c70;
+            --accent: #22d3ee;
+            --accent-dim: #0e7490;
+            --accent-glow: rgba(34, 211, 238, 0.16);
+            --danger: #f87171;
+            --mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
         }
         * {
             box-sizing: border-box;
         }
         body {
             margin: 0;
-            padding: 32px 24px;
+            padding: 28px 24px 48px;
             background: var(--bg);
+            background-image: radial-gradient(circle at 15% 0%, rgba(34, 211, 238, 0.05), transparent 40%);
             color: var(--text);
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
         }
@@ -25,17 +35,38 @@
             max-width: 1400px;
             margin: 0 auto;
         }
-        h1 {
-            font-size: 22px;
-            font-weight: 600;
+        .app-header {
+            display: flex;
+            align-items: baseline;
+            gap: 14px;
             margin: 0 0 20px;
+            padding-bottom: 16px;
+            border-bottom: 1px solid var(--border);
+        }
+        .app-header h1 {
+            font-size: 19px;
+            font-weight: 600;
+            letter-spacing: 0.02em;
+            margin: 0;
+            color: var(--text);
+        }
+        .app-header h1 .mark {
+            color: var(--accent);
+            margin-right: 8px;
+        }
+        .app-subtitle {
+            font-size: 12px;
+            color: var(--text-dim);
+            font-family: var(--mono);
+            letter-spacing: 0.02em;
         }
         #map {
             height: 640px;
             width: 100%;
             border-radius: 8px;
             border: 1px solid var(--border);
-            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(34, 211, 238, 0.04) inset;
+            background: var(--panel-alt);
         }
         #map.map-capturing {
             border-radius: 0;
@@ -56,18 +87,20 @@
             text-decoration: underline;
         }
         .section {
-            margin-top: 28px;
-            background: #fff;
+            margin-top: 20px;
+            background: var(--panel);
             border: 1px solid var(--border);
             border-radius: 8px;
-            padding: 20px 24px;
-            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+            padding: 18px 22px;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
         }
         .section h2 {
-            margin: 0 0 12px;
-            font-size: 16px;
+            margin: 0 0 14px;
+            font-size: 12px;
             font-weight: 600;
-            color: var(--text);
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--text-muted);
         }
         table {
             width: 100%;
@@ -76,7 +109,16 @@
         th, td {
             border: 1px solid var(--border);
             padding: 8px 10px;
-            font-size: 14px;
+            font-size: 13px;
+        }
+        td {
+            font-family: var(--mono);
+            font-weight: 600;
+            color: var(--text);
+        }
+        td:nth-child(1), td:nth-child(2) {
+            font-family: inherit;
+            font-weight: 400;
         }
         .severity-badge {
             display: inline-block;
@@ -89,55 +131,121 @@
         }
         .severity-badge.severity-none {
             background: none;
-            color: var(--text-muted);
+            color: var(--text-dim);
             font-weight: 400;
         }
         th {
-            background-color: #f2f4f6;
+            background-color: var(--panel-alt);
+            color: var(--text-muted);
             text-align: left;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            font-weight: 600;
+        }
+        tbody tr:hover td {
+            background-color: rgba(34, 211, 238, 0.05);
         }
         #loading {
             display: none;
             position: fixed;
             z-index: 9999;
-            background: rgba(255, 255, 255, 0.6);
+            background: rgba(6, 9, 14, 0.75);
+            backdrop-filter: blur(2px);
             width: 100%;
             height: 100%;
             top: 0;
             left: 0;
             text-align: center;
             padding-top: 20%;
-            font-size: 20px;
-            color: var(--text);
+            font-size: 18px;
+            font-family: var(--mono);
+            letter-spacing: 0.03em;
+            color: var(--accent);
         }
         .btn {
             padding: 9px 18px;
-            background-color: var(--accent);
-            color: white;
-            border: none;
+            background-color: transparent;
+            color: var(--accent);
+            border: 1px solid var(--accent-dim);
             border-radius: 5px;
             cursor: pointer;
-            font-size: 14px;
+            font-size: 13px;
+            font-weight: 600;
+            letter-spacing: 0.02em;
             margin-bottom: 4px;
-            transition: background-color 0.15s ease;
+            transition: background-color 0.15s ease, box-shadow 0.15s ease, color 0.15s ease;
         }
         .btn:hover {
-            background-color: var(--accent-dark);
+            background-color: var(--accent-glow);
+            box-shadow: 0 0 0 1px var(--accent) inset;
+            color: #e9fdff;
+        }
+        input[type="file"] {
+            color: var(--text-muted);
+            font-size: 13px;
         }
         #uploadStatus {
             margin-left: 10px;
-            font-size: 14px;
+            font-size: 13px;
             color: var(--text-muted);
         }
 
-        /* USGS gage markers */
+        /* Leaflet chrome re-themed for a dark basemap */
+        .leaflet-container {
+            background: var(--panel-alt);
+            font-family: inherit;
+        }
+        .leaflet-bar a {
+            background-color: var(--panel);
+            color: var(--text);
+            border-bottom: 1px solid var(--border);
+        }
+        .leaflet-bar a:hover {
+            background-color: var(--panel-alt);
+            color: var(--accent);
+        }
+        .leaflet-control-layers {
+            background: var(--panel);
+            color: var(--text);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+        }
+        .leaflet-control-layers-expanded {
+            background: var(--panel);
+            color: var(--text);
+        }
+        .leaflet-control-attribution {
+            background: rgba(10, 14, 20, 0.75) !important;
+            color: var(--text-dim) !important;
+        }
+        .leaflet-control-attribution a {
+            color: var(--text-muted) !important;
+        }
+        .leaflet-popup-content-wrapper {
+            background: var(--panel);
+            color: var(--text);
+            border: 1px solid var(--border);
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+        }
+        .leaflet-popup-tip {
+            background: var(--panel);
+        }
+        .leaflet-popup-close-button {
+            color: var(--text-muted) !important;
+        }
+        .leaflet-popup-close-button:hover {
+            color: var(--text) !important;
+        }
+
+        /* USGS stream gage markers */
         .gage-marker-dot {
             width: 14px;
             height: 14px;
             border-radius: 50%;
-            background: #17a2b8;
-            border: 2px solid #fff;
-            box-shadow: 0 0 2px rgba(0, 0, 0, 0.6);
+            background: var(--accent);
+            border: 2px solid var(--panel-alt);
+            box-shadow: 0 0 4px rgba(34, 211, 238, 0.6);
         }
         .gage-popup .gage-meta {
             color: var(--text-muted);
@@ -157,6 +265,7 @@
             font-size: 12px;
             color: var(--text-muted);
             margin: 2px 0 4px;
+            font-family: var(--mono);
         }
         .gage-sparkline {
             display: block;
@@ -173,7 +282,7 @@
         .modal-overlay {
             position: fixed;
             inset: 0;
-            background: rgba(20, 24, 28, 0.5);
+            background: rgba(4, 6, 10, 0.7);
             display: flex;
             align-items: center;
             justify-content: center;
@@ -181,14 +290,15 @@
             padding: 20px;
         }
         .modal-panel {
-            background: #fff;
+            background: var(--panel);
+            border: 1px solid var(--border-strong);
             border-radius: 10px;
             padding: 24px;
             max-width: 720px;
             width: 100%;
             max-height: 85vh;
             overflow-y: auto;
-            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
             position: relative;
         }
         .modal-close {
@@ -210,6 +320,7 @@
             margin: 0 0 4px;
             font-size: 17px;
             padding-right: 24px;
+            color: var(--text);
         }
         .atlas14-subtitle {
             color: var(--text-muted);
@@ -226,13 +337,18 @@
             border: 1px solid var(--border);
             padding: 6px 10px;
             text-align: right;
+            font-family: var(--mono);
+        }
+        .atlas14-table th {
+            font-family: inherit;
         }
         .atlas14-table th:first-child, .atlas14-table td:first-child {
             text-align: left;
         }
         .atlas14-table tr.exceeded td {
-            background: #fff5f5;
+            background: rgba(248, 113, 113, 0.1);
             font-weight: 600;
+            color: #ffb4b4;
         }
         .atlas14-chart {
             display: block;
@@ -267,17 +383,68 @@
         }
         .summary-text {
             white-space: pre-wrap;
-            background: #f8f9fa;
+            background: var(--panel-alt);
             border: 1px solid var(--border);
             border-radius: 6px;
             padding: 10px 12px;
             font-size: 12px;
+            font-family: var(--mono);
             margin-top: 8px;
+            color: var(--text-muted);
+        }
+
+        /* DataTables (base jquery.dataTables.css only - re-themed here, no Bootstrap) */
+        .dataTables_wrapper {
+            color: var(--text-muted);
+            font-size: 13px;
+        }
+        .dataTables_wrapper .dataTables_filter input,
+        .dataTables_wrapper .dataTables_length select {
+            background: var(--panel-alt);
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            color: var(--text);
+            padding: 4px 8px;
+        }
+        .dataTables_wrapper .dataTables_filter label,
+        .dataTables_wrapper .dataTables_length label,
+        .dataTables_wrapper .dataTables_info {
+            color: var(--text-muted);
+        }
+        .dataTables_wrapper .dataTables_paginate .paginate_button {
+            color: var(--text-muted) !important;
+            border: 1px solid transparent;
+            border-radius: 4px;
+        }
+        .dataTables_wrapper .dataTables_paginate .paginate_button.current {
+            background: var(--accent-glow) !important;
+            border-color: var(--accent-dim) !important;
+            color: var(--accent) !important;
+        }
+        .dataTables_wrapper .dataTables_paginate .paginate_button:hover {
+            background: var(--panel-alt) !important;
+            border-color: var(--border) !important;
+            color: var(--text) !important;
+        }
+        table.dataTable thead th, table.dataTable thead td {
+            border-bottom: 1px solid var(--border-strong);
+        }
+        table.dataTable tbody tr {
+            background-color: var(--panel);
+        }
+        table.dataTable tbody tr.odd {
+            background-color: var(--panel-alt);
+        }
+        table.dataTable.no-footer {
+            border-bottom: 1px solid var(--border-strong);
+        }
+        .dataTables_wrapper .dataTables_processing {
+            background: var(--panel) !important;
+            color: var(--text-muted);
+            border: 1px solid var(--border);
+            border-radius: 6px;
         }
     </style>
-    <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
-    <link rel="stylesheet" type="text/css" href="https://cdn.datatables.net/1.11.3/css/jquery.dataTables.css">
-    <link rel="stylesheet" type="text/css" href="https://cdn.datatables.net/1.11.3/css/dataTables.bootstrap4.min.css">
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.23/jspdf.plugin.autotable.min.js"></script>
@@ -286,7 +453,10 @@
 </head>
 <body>
     <div class="page">
-        <h1>Precipitation Forecast</h1>
+        <div class="app-header">
+            <h1><span class="mark">&#9670;</span>Precipitation Forecast</h1>
+            <span class="app-subtitle">NOAA WPC QPF &middot; USGS gages &middot; NOAA Atlas 14 severity</span>
+        </div>
         <div id="map"></div>
         <div class="map-footer">
             <a href="#" id="refreshGagesLink" onclick="refreshGages(); return false;">&#8635; Refresh gage list</a>
@@ -335,10 +505,17 @@
     <script>
         var map = L.map('map').setView([39.8283, -98.5795], 4); // Center of the CONUS with an appropriate zoom level
 
-        var baseLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-            maxZoom: 18,
-            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-        }).addTo(map);
+        // Esri Dark Gray Canvas (no API key required; CARTO's dark_all now requires one)
+        var esriCanvas = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/';
+        var baseLayer = L.layerGroup([
+            L.tileLayer(esriCanvas + 'World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+                maxZoom: 16,
+                attribution: 'Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ'
+            }),
+            L.tileLayer(esriCanvas + 'World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', {
+                maxZoom: 16
+            })
+        ]).addTo(map);
 
         loadGages(map);
 

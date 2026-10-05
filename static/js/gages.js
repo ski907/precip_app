@@ -177,8 +177,8 @@ function drawSparkline(points, unit) {
     ctx.font = '11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
 
     // y-axis gridlines + labels at nice increments
-    ctx.strokeStyle = '#e3e7ec';
-    ctx.fillStyle = '#5f6b7a';
+    ctx.strokeStyle = '#223041';
+    ctx.fillStyle = '#7c8ba0';
     ctx.lineWidth = 1;
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
@@ -210,22 +210,22 @@ function drawSparkline(points, unit) {
     ctx.textBaseline = 'top';
     dayTicks.forEach(function(tick) {
         var x = xForTime(tick);
-        ctx.strokeStyle = '#e3e7ec';
+        ctx.strokeStyle = '#223041';
         ctx.beginPath();
         ctx.moveTo(x, padding.top);
         ctx.lineTo(x, height - padding.bottom);
         ctx.stroke();
-        ctx.strokeStyle = '#9aa5b1';
+        ctx.strokeStyle = '#3a4d61';
         ctx.beginPath();
         ctx.moveTo(x, height - padding.bottom);
         ctx.lineTo(x, height - padding.bottom + 4);
         ctx.stroke();
-        ctx.fillStyle = '#5f6b7a';
+        ctx.fillStyle = '#7c8ba0';
         ctx.fillText(formatShortDate(tick), x, height - padding.bottom + 6);
     });
 
     // axis lines
-    ctx.strokeStyle = '#9aa5b1';
+    ctx.strokeStyle = '#3a4d61';
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(padding.left, padding.top);
@@ -234,7 +234,7 @@ function drawSparkline(points, unit) {
     ctx.stroke();
 
     // data line
-    ctx.strokeStyle = '#007bff';
+    ctx.strokeStyle = '#22d3ee';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     points.forEach(function(p, i) {

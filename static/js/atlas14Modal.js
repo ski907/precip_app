@@ -3,8 +3,8 @@
 // with the current forecast overlaid for context.
 // Reuses niceScale()/niceNumber() from gages.js for the y-axis.
 
-var ATLAS14_DURATION_COLORS = { 24: '#007bff', 48: '#f59f00', 72: '#e8590c' };
-var ATLAS14_QPF_COLORS = { day1: '#495057', day2: '#868e96', day3: '#adb5bd' };
+var ATLAS14_DURATION_COLORS = { 24: '#22d3ee', 48: '#f59f00', 72: '#e8590c' };
+var ATLAS14_QPF_COLORS = { day1: '#dbe4ee', day2: '#9fb1c4', day3: '#7c8ba0' };
 
 function openAtlas14Modal(damId, damName, qpfByDay) {
     var overlay = document.getElementById('atlas14Overlay');
@@ -113,8 +113,8 @@ function buildAtlas14Chart(data, qpfByDay) {
     ctx.font = '11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
 
     // y-axis gridlines + labels
-    ctx.strokeStyle = '#e3e7ec';
-    ctx.fillStyle = '#5f6b7a';
+    ctx.strokeStyle = '#223041';
+    ctx.fillStyle = '#7c8ba0';
     ctx.lineWidth = 1;
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
@@ -134,17 +134,17 @@ function buildAtlas14Chart(data, qpfByDay) {
     ctx.textBaseline = 'top';
     ariTicks.forEach(function(ari) {
         var x = xFor(ari);
-        ctx.strokeStyle = '#e3e7ec';
+        ctx.strokeStyle = '#223041';
         ctx.beginPath();
         ctx.moveTo(x, padding.top);
         ctx.lineTo(x, height - padding.bottom);
         ctx.stroke();
-        ctx.fillStyle = '#5f6b7a';
+        ctx.fillStyle = '#7c8ba0';
         ctx.fillText(ari + '-yr', x, height - padding.bottom + 6);
     });
 
     // axis lines
-    ctx.strokeStyle = '#9aa5b1';
+    ctx.strokeStyle = '#3a4d61';
     ctx.beginPath();
     ctx.moveTo(padding.left, padding.top);
     ctx.lineTo(padding.left, height - padding.bottom);
@@ -159,14 +159,14 @@ function buildAtlas14Chart(data, qpfByDay) {
             var y = yFor(val);
             ctx.save();
             ctx.setLineDash([4, 3]);
-            ctx.strokeStyle = ATLAS14_QPF_COLORS[key] || '#495057';
+            ctx.strokeStyle = ATLAS14_QPF_COLORS[key] || '#9fb1c4';
             ctx.lineWidth = 1.5;
             ctx.beginPath();
             ctx.moveTo(padding.left, y);
             ctx.lineTo(width - padding.right, y);
             ctx.stroke();
             ctx.restore();
-            ctx.fillStyle = ATLAS14_QPF_COLORS[key] || '#495057';
+            ctx.fillStyle = ATLAS14_QPF_COLORS[key] || '#9fb1c4';
             ctx.textAlign = 'left';
             ctx.textBaseline = 'middle';
             ctx.fillText(key.replace('day', 'Day ') + ': ' + val.toFixed(2) + ' in', width - padding.right + 6, y);
@@ -175,7 +175,7 @@ function buildAtlas14Chart(data, qpfByDay) {
 
     // one curve per duration (currently just 24-hr; 48/72-hr appear automatically once in the data)
     durationKeys.forEach(function(d, idx) {
-        var color = ATLAS14_DURATION_COLORS[d] || '#333';
+        var color = ATLAS14_DURATION_COLORS[d] || '#dbe4ee';
         var rows = data.durations[d].slice().sort(function(a, b) { return a.ari_years - b.ari_years; });
 
         ctx.strokeStyle = color;
@@ -205,7 +205,7 @@ function buildAtlas14Chart(data, qpfByDay) {
             ctx.moveTo(width - padding.right + 6, legendY);
             ctx.lineTo(width - padding.right + 22, legendY);
             ctx.stroke();
-            ctx.fillStyle = '#495057';
+            ctx.fillStyle = '#9fb1c4';
             ctx.textAlign = 'left';
             ctx.textBaseline = 'middle';
             ctx.fillText(d + '-hr', width - padding.right + 26, legendY);

@@ -1,21 +1,32 @@
 from flask import Flask, jsonify, render_template, request
 import requests
-import geopandas as gpd
-from shapely.geometry import shape, mapping
+from shapely.geometry import shape, mapping, Polygon, MultiPolygon
 import zipfile
 import os
+import sys
 import logging
 import json
-import pandas as pd
+import csv
 import gzip
 import time
+import socket
+import threading
+import webbrowser
+import xml.etree.ElementTree as ET
+from collections import defaultdict
 from datetime import datetime, timezone
 
-import warnings
-# Suppress the GeoPandas warning
-warnings.filterwarnings('ignore', 'GeoSeries.notna', UserWarning)
+# When PyInstaller-frozen (--onefile), bundled read-only assets (templates/, static/)
+# live under sys._MEIPASS, a temp dir extracted fresh each run. Writable/data files
+# (downloaded forecast KML, caches, the Atlas14 CSV) must NOT go there - they belong
+# next to the exe so they persist across runs and stay local to the machine.
+FROZEN = getattr(sys, 'frozen', False)
+RESOURCE_DIR = sys._MEIPASS if FROZEN else os.path.dirname(os.path.abspath(__file__))
+DATA_DIR = os.path.dirname(sys.executable) if FROZEN else os.path.dirname(os.path.abspath(__file__))
 
-app = Flask(__name__)
+app = Flask(__name__,
+            template_folder=os.path.join(RESOURCE_DIR, 'templates'),
+            static_folder=os.path.join(RESOURCE_DIR, 'static'))
 app.config['MAX_CONTENT_LENGTH'] = 50 * 1024 * 1024  # 50MB upload limit
 
 LOG_LEVEL = getattr(logging, os.environ.get('LOG_LEVEL', 'INFO').upper(), logging.INFO)
@@ -24,13 +35,18 @@ logging.basicConfig(level=LOG_LEVEL)
 # How long to reuse a downloaded/parsed forecast before re-fetching from NOAA.
 FORECAST_CACHE_SECONDS = int(os.environ.get('FORECAST_CACHE_SECONDS', 1800))
 
-GAGES_FILE = 'gages.txt'
-GAGE_INFO_CACHE_FILE = 'gage_info_cache.json'
+def data_path(name):
+    """Resolve a writable/data filename against DATA_DIR (next to the exe when frozen)
+    rather than trusting the process's current working directory."""
+    return os.path.join(DATA_DIR, name)
+
+GAGES_FILE = data_path('gages.txt')
+GAGE_INFO_CACHE_FILE = data_path('gage_info_cache.json')
 USGS_SITE_URL = 'https://waterservices.usgs.gov/nwis/site/'
 USGS_IV_URL = 'https://waterservices.usgs.gov/nwis/iv/'
 
 # NOAA Atlas 14 precipitation-frequency thresholds, per watershed (by dam_id).
-ATLAS14_FILE = 'atlas14_precip_frequency.csv'
+ATLAS14_FILE = data_path('atlas14_precip_frequency.csv')
 ATLAS14_DURATION_HR = 24  # matches the 24-hr QPF forecast periods
 WARNING_ARI_YEARS = int(os.environ.get('WARNING_ARI_YEARS', 50))
 
@@ -51,15 +67,18 @@ def load_atlas14_data():
         logging.warning(f"{ATLAS14_FILE} not found; severity comparison disabled")
         return {}, {}
 
-    df = pd.read_csv(ATLAS14_FILE)
+    by_dam = defaultdict(lambda: {'name': None, 'durations': defaultdict(list)})
+    with open(ATLAS14_FILE, newline='') as f:
+        for row in csv.DictReader(f):
+            entry = by_dam[row['dam_id']]
+            entry['name'] = row['name']
+            entry['durations'][int(row['duration_hr'])].append((int(row['ari_years']), float(row['precip_in'])))
 
     thresholds_24hr = {}
     full = {}
-    for dam_id, dam_group in df.groupby('dam_id'):
-        durations = {}
-        for duration_hr, dur_group in dam_group.groupby('duration_hr'):
-            durations[int(duration_hr)] = sorted(zip(dur_group['ari_years'], dur_group['precip_in']))
-        full[dam_id] = {'name': dam_group['name'].iloc[0], 'durations': durations}
+    for dam_id, data in by_dam.items():
+        durations = {duration_hr: sorted(rows) for duration_hr, rows in data['durations'].items()}
+        full[dam_id] = {'name': data['name'], 'durations': durations}
         if ATLAS14_DURATION_HR in durations:
             thresholds_24hr[dam_id] = durations[ATLAS14_DURATION_HR]
 
@@ -123,23 +142,32 @@ forecast_urls = {
 _forecast_downloaded_at = {}  # day -> timestamp of last successful download
 _geojson_cache = {'data': None, 'fetched_at': 0}
 
+def _forecast_kml_path(day):
+    return data_path(f"forecast_{day}/doc.kml")
+
 def ensure_forecast_kml(day):
-    """Download/extract a day's KMZ only if it's missing or past the cache TTL."""
-    kml_file = f"forecast_{day}/doc.kml"
+    """Download/extract a day's KMZ only if it's missing or past the cache TTL. Network
+    failures are logged and swallowed rather than raised - callers already fall back to
+    an existing (stale) file, or treat the day as unavailable if there's no file at all,
+    so one bad request to NOAA shouldn't hang or fail the whole page."""
     stale = (time.time() - _forecast_downloaded_at.get(day, 0)) > FORECAST_CACHE_SECONDS
-    if not os.path.exists(kml_file) or stale:
-        download_and_extract_kmz(forecast_urls[day], day)
-        _forecast_downloaded_at[day] = time.time()
+    if not os.path.exists(_forecast_kml_path(day)) or stale:
+        try:
+            download_and_extract_kmz(forecast_urls[day], day)
+            _forecast_downloaded_at[day] = time.time()
+        except Exception as e:
+            logging.error(f"Failed to download forecast for {day}: {e}")
 
 def download_and_extract_kmz(url, day):
     logging.debug(f"Downloading KMZ file for {day}...")
-    response = requests.get(url)
-    kmz_path = f"forecast_{day}.kmz"
+    response = requests.get(url, timeout=30)
+    response.raise_for_status()
+    kmz_path = data_path(f"forecast_{day}.kmz")
     with open(kmz_path, "wb") as file:
         file.write(response.content)
     logging.debug(f"KMZ file for {day} downloaded. Extracting...")
     with zipfile.ZipFile(kmz_path, "r") as zip_ref:
-        zip_ref.extractall(f"forecast_{day}")
+        zip_ref.extractall(data_path(f"forecast_{day}"))
     os.remove(kmz_path)
     logging.debug(f"KMZ file for {day} extracted.")
 
@@ -161,14 +189,107 @@ def extract_qpf_value(description):
     except (ValueError, TypeError, AttributeError):
         return 0.0
 
+def _local_tag(element):
+    """Strip the XML namespace off an element's tag, e.g. '{...}Placemark' -> 'Placemark'."""
+    return element.tag.rsplit('}', 1)[-1]
+
+def _find_child(element, name):
+    for child in element:
+        if _local_tag(child) == name:
+            return child
+    return None
+
+def _parse_kml_coordinates(text):
+    points = []
+    for tup in text.split():
+        parts = tup.split(',')
+        if len(parts) >= 2:
+            points.append((float(parts[0]), float(parts[1])))
+    return points
+
+def _parse_kml_ring(boundary_element):
+    ring = _find_child(boundary_element, 'LinearRing')
+    coords_el = _find_child(ring, 'coordinates') if ring is not None else None
+    if coords_el is None or not coords_el.text:
+        return None
+    return _parse_kml_coordinates(coords_el.text)
+
+def _parse_kml_polygon(polygon_element):
+    """One KML <Polygon> (outer ring + optional holes) -> a shapely Polygon, or None."""
+    shell = None
+    holes = []
+    for child in polygon_element:
+        name = _local_tag(child)
+        if name == 'outerBoundaryIs':
+            shell = _parse_kml_ring(child)
+        elif name == 'innerBoundaryIs':
+            hole = _parse_kml_ring(child)
+            if hole:
+                holes.append(hole)
+    if not shell or len(shell) < 4:
+        return None
+    try:
+        polygon = Polygon(shell, holes)
+    except Exception:
+        return None
+    if polygon.is_empty:
+        return None
+    if not polygon.is_valid:
+        polygon = polygon.buffer(0)
+    return polygon if not polygon.is_empty else None
+
+def _parse_kml_placemark_geometry(placemark_element):
+    """A NOAA WPC QPF Placemark holds one contour band as a <MultiGeometry> of many
+    <Polygon>s (sometimes a bare <Polygon>). Flattened into one Polygon/MultiPolygon,
+    fixing up any Polygons that buffer(0) turned into a MultiPolygon along the way."""
+    polygons = []
+    for child in placemark_element:
+        name = _local_tag(child)
+        if name == 'Polygon':
+            p = _parse_kml_polygon(child)
+            if p is not None:
+                polygons.append(p)
+        elif name == 'MultiGeometry':
+            for sub in child:
+                if _local_tag(sub) == 'Polygon':
+                    p = _parse_kml_polygon(sub)
+                    if p is not None:
+                        polygons.append(p)
+
+    flat = []
+    for p in polygons:
+        if p.geom_type == 'Polygon':
+            flat.append(p)
+        elif p.geom_type == 'MultiPolygon':
+            flat.extend(p.geoms)
+    if not flat:
+        return None
+    return flat[0] if len(flat) == 1 else MultiPolygon(flat)
+
+def parse_forecast_kml(kml_path):
+    """Parse a NOAA WPC QPF KML file into [{'geometry': shapely geom, 'qpf': float}, ...],
+    one entry per Placemark (contour band) - matches the one-QPF-value-per-band structure
+    NOAA publishes, confirmed against a live download."""
+    root = ET.parse(kml_path).getroot()
+    features = []
+    for element in root.iter():
+        if _local_tag(element) != 'Placemark':
+            continue
+        description_el = _find_child(element, 'description')
+        qpf = extract_qpf_value(description_el.text if description_el is not None and description_el.text else '')
+        geometry = _parse_kml_placemark_geometry(element)
+        if geometry is None or geometry.is_empty:
+            continue
+        features.append({'geometry': geometry, 'qpf': qpf})
+    return features
+
 def get_forecast_geojson(day):
-    kml_file = f"forecast_{day}/doc.kml"
+    kml_file = _forecast_kml_path(day)
     if not os.path.exists(kml_file):
         logging.error(f"KML file not found at {kml_file}.")
         return None
 
-    gdf = gpd.read_file(kml_file, driver='KML')
-    gdf = gdf.to_crs(epsg=4326)  # Ensure the CRS is WGS84
+    features = parse_forecast_kml(kml_file)
 
     def get_color(value):
         if value > 20:
@@ -208,61 +329,52 @@ def get_forecast_geojson(day):
         else:
             return '#00FF7F'  # Lime (or no color)
 
-    gdf['qpf'] = gdf['Description'].apply(extract_qpf_value)
-    gdf['color'] = gdf['qpf'].apply(get_color)
+    geojson_features = []
+    for feature in features:
+        color = get_color(feature['qpf'])
+        geojson_features.append({
+            'type': 'Feature',
+            'geometry': mapping(feature['geometry']),
+            'properties': {
+                'qpf': feature['qpf'],
+                'style': {'color': color, 'weight': 0, 'opacity': 1},
+            },
+        })
 
-    geojson = json.loads(gdf.to_json())
-    for feature, color in zip(geojson['features'], gdf['color']):
-        feature['properties']['style'] = {'color': color, 'weight': 0, 'opacity': 1}
+    return {'type': 'FeatureCollection', 'features': geojson_features}
 
-    return geojson
-
-def calculate_average_qpf_from_gdf(gdf, polygon, cell_size=0.02):
-    """Calculate maximum QPF using pre-loaded GeoDataFrame - assumes geometries are already valid"""
+def calculate_max_qpf(features, polygon):
+    """Max QPF among pre-parsed forecast features (see parse_forecast_kml) that intersect
+    polygon. The old geopandas.clip()-based version only ever used the clipped result to
+    read off a max value afterward - the clipped geometry itself was discarded - so an
+    intersects() test is behaviorally equivalent and needs no spatial index at these
+    feature counts (dozens of contour bands per day)."""
     try:
-        # Fix polygon if invalid (this is the only geometry we need to check each time)
         if not polygon.is_valid:
             logging.debug("Fixing invalid polygon geometry")
             polygon = polygon.buffer(0)
 
-        # Perform the clip operation
-        clipped = gpd.clip(gdf, polygon)
-
-        if clipped.empty:
-            logging.debug("No geometries after clipping - polygon may not intersect with data")
+        matches = [f['qpf'] for f in features if f['geometry'].intersects(polygon)]
+        if not matches:
+            logging.debug("No geometries intersect polygon - polygon may not intersect with data")
             return 0.0
-
-        # Return the maximum QPF value (handles overlapping layers)
-        max_qpf = clipped['QPF'].max()
-        return max_qpf if not pd.isna(max_qpf) else 0.0
+        return max(matches)
 
     except Exception as e:
-        logging.error(f"Error in calculate_average_qpf_from_gdf: {e}")
+        logging.error(f"Error in calculate_max_qpf: {e}")
         return 0.0
 
 def load_forecast_data():
     """Load already-extracted KML files; download from NWS if missing."""
     forecast_data = {}
     for day in ["Day1", "Day2", "Day3"]:
-        kml_file = f"forecast_{day}/doc.kml"
+        kml_file = _forecast_kml_path(day)
         ensure_forecast_kml(day)
         if os.path.exists(kml_file):
             try:
-                gdf = gpd.read_file(kml_file, driver='KML')
-                gdf = gdf.to_crs(epsg=4326)
-                gdf['QPF'] = gdf['Description'].apply(extract_qpf_value)
-
-                # Fix invalid geometries once when loading
-                invalid_mask = ~gdf.geometry.is_valid
-                if invalid_mask.any():
-                    logging.debug(f"Fixing {invalid_mask.sum()} invalid geometries in {day} forecast data")
-                    gdf.loc[invalid_mask, 'geometry'] = gdf.loc[invalid_mask, 'geometry'].buffer(0)
-
-                # Remove null and empty geometries
-                gdf = gdf[gdf.geometry.notnull() & ~gdf.geometry.is_empty]
-
-                forecast_data[day] = gdf
-                logging.debug(f"Loaded {len(gdf)} valid geometries for {day}")
+                features = parse_forecast_kml(kml_file)
+                forecast_data[day] = features
+                logging.debug(f"Loaded {len(features)} valid geometries for {day}")
             except Exception as e:
                 logging.error(f"Error loading KML file {kml_file}: {e}")
                 forecast_data[day] = None
@@ -289,9 +401,9 @@ def process_watersheds(shapefiles_cache, forecast_data):
 
                     qpf_values = {}
                     severity_values = {}
-                    for day, gdf in forecast_data.items():
-                        if gdf is not None and not gdf.empty:
-                            qpf = calculate_average_qpf_from_gdf(gdf, polygon)
+                    for day, features in forecast_data.items():
+                        if features:
+                            qpf = calculate_max_qpf(features, polygon)
                         else:
                             qpf = 0.0
                         qpf_values[f'avg_qpf_{day.lower()}'] = qpf
@@ -561,5 +673,22 @@ def geojsonQPF():
     _geojson_cache['fetched_at'] = now
     return jsonify(all_forecast_data)
 
+def _pick_local_port(preferred=5000):
+    """preferred if it's free, otherwise let the OS hand out an ephemeral port."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.settimeout(0.2)
+        if probe.connect_ex(('127.0.0.1', preferred)) != 0:
+            return preferred
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(('127.0.0.1', 0))
+        return s.getsockname()[1]
+
 if __name__ == '__main__':
-    app.run(debug=os.environ.get('FLASK_DEBUG', '0') == '1')
+    host = '127.0.0.1'  # local-only: this app never serves data beyond the machine it runs on
+    port = _pick_local_port()
+
+    if FROZEN:
+        # No console, no "open your browser to ..." message to read - just open it.
+        threading.Timer(1.0, lambda: webbrowser.open(f'http://{host}:{port}/')).start()
+
+    app.run(host=host, port=port, debug=os.environ.get('FLASK_DEBUG', '0') == '1')

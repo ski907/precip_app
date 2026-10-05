@@ -1,72 +1,42 @@
-# Weather Forecast QPF Application
+# Watershed Evaluation and Instrumentation Reporting System (WEIRS)
 
-A Flask web application that downloads and processes NOAA Weather Prediction Center (WPC) Quantitative Precipitation Forecast (QPF) data and calculates average rainfall predictions for predefined watershed polygons.
+WEIRS is a Flask app that maps the NOAA WPC 3-day precipitation forecast, compares it against NOAA
+Atlas 14 thresholds for your watersheds, and shows nearby USGS stream gages.
 
-## What it does
+## Run it
 
-This application:
-- Downloads 3-day precipitation forecast data (KMZ files) from NOAA WPC
-- Processes the forecast data and converts it to GeoJSON format with color-coded precipitation levels
-- Calculates average QPF values for predefined watershed/installation polygons
-- Provides a web interface to visualize the forecast data and watershed calculations
+Requires Python 3.9+.
 
-## Prerequisites
+```bash
+pip install -r requirements.txt
+python app.py
+```
 
-- Python 3.7+
-- Required Python packages (install via pip):
-  ```bash
-  pip install flask requests geopandas shapely pandas numpy
-  ```
+Then open `http://127.0.0.1:5000`.
 
-## Required Files
+## Data files
 
-Before running the application, ensure you have:
-- `shapefiles_cache_all.json` - Contains cached watershed/installation polygon data
-- `templates/index.html` - HTML template for the web interface (create this file)
+Watershed data is site-specific and is not included in this repo. Put these files next to
+`app.py`:
 
-## Installation
-
-1. Clone this repository
-2. Install the required dependencies:
-   ```bash
-   pip install flask requests geopandas shapely pandas numpy
-   ```
-3. Ensure you have the required cache file (`shapefiles_cache_all.json`) in the project directory
-4. Create a `templates` folder and add an `index.html` file for the web interface
-
-## Usage
-
-1. Run the Flask application:
-   ```bash
-   python app.py
-   ```
-
-2. Open your web browser and navigate to `http://localhost:5000`
+- `gages.txt` (included): USGS site numbers to show, one per line
+- `atlas14_precip_frequency.csv`: Atlas 14 thresholds per watershed, built with
+  `python atlas14_fetch.py path/to/watersheds.json`. If it's missing, severity comparison
+  is turned off.
+- AOI file: upload your watershed polygons in the app with "Load AOI File". See
+  `preprocess_shapefiles.py` for how to build one.
 
 ## API Endpoints
 
-- **`/`** - Main web interface
-- **`/watershed_data`** - Returns JSON data with average QPF calculations for all cached watersheds/installations
-- **`/geojsonQPF`** - Downloads latest forecast data and returns GeoJSON format with color-coded precipitation levels
+- **`/`**: main web interface
+- **`/geojsonQPF`**: latest 3-day QPF forecast as GeoJSON (color-coded)
+- **`/analyze`** (POST, `aoi_file`): runs the uploaded AOI's watersheds against the current
+  forecast and Atlas 14 thresholds
+- **`/atlas14/<dam_id>`**: Atlas 14 depth-duration-frequency table for one watershed
+- **`/gages`**: USGS gage metadata for the sites in `gages.txt`
+- **`/gage_data/<site_no>`**: past 7 days of readings for one gage
 
-## Forecast Data
+## How it works
 
-The application uses NOAA WPC 24-hour QPF forecasts:
-- Day 1: Current day forecast
-- Day 2: Next day forecast  
-- Day 3: Two days ahead forecast
-
-Precipitation levels are color-coded from green (light rain) to pink (heavy rain > 20mm).
-
-## Output
-
-The watershed data endpoint provides:
-- Polygon geometry for each watershed
-- Installation and shapefile names
-- 3-day average QPF predictions for each polygon area
-
-## Notes
-
-- Forecast data is downloaded fresh each time the `/geojsonQPF` endpoint is called
-- The application uses a grid-based approach to calculate average precipitation over polygon areas
-- All geographic data uses WGS84 coordinate system (EPSG:4326)
+See [HOW_IT_WORKS.md](HOW_IT_WORKS.md) for the architecture, data formats and notes on
+reusing parts of the code.
